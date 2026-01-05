@@ -1,31 +1,104 @@
-#!/usr/bin/env python
-# -*- coding: utf-8 -*-
-
+#!/usr/bin/env python3
 import csv
-import imdb
+import json
 import sys
 
-reload(sys)
-sys.setdefaultencoding("utf8")
+from PyMovieDb import IMDB
 
 if len(sys.argv) < 2:
-	print "Usage: python letterboxd_to_movielens.py <filename>"
-	sys.exit()
+    print("Usage: python letterboxd_to_movielens.py <ratings_from_letterboxd.csv>")
+    sys.exit(1)
 
-ia = imdb.IMDb()
+imdb = IMDB()
 
-out = "\"position\",\"Const\",\"created\",\"modified\",\"description\",\"Title\",\"Title type\",\"Directors\",\"Your Rating\",\"IMDb Rating\",\"Runtime (mins)\",\"Year\",\"Genres\",\"Num. Votes\",\"Release Date (month/day/year)\",\"URL\"\n"
+headers = [
+    "position",
+    "Const",
+    "created",
+    "modified",
+    "description",
+    "Title",
+    "Title type",
+    "Directors",
+    "Your Rating",
+    "IMDb Rating",
+    "Runtime (mins)",
+    "Year",
+    "Genres",
+    "Num. Votes",
+    "Release Date (month/day/year)",
+    "URL",
+]
 
-with open(sys.argv[1]) as fin:
-    content = csv.reader(fin, delimiter=',')
-    n_movies = len(list(content)[1:])
-    fin.seek(0)
-    content.next()
-    for idx,row in enumerate(content):
-		movie = ia.search_movie(row[1])[0]
-		url = ia.get_imdbURL(movie)
-		print str(idx+1) + "/" + str(n_movies)
-		out += "\"" + str(idx+1) + "\",\"" + url.split('/')[4] + "\",\" \",\" \",\" \",\"" + row[1] + "\",\" \",\" \",\"" + str(int(float(row[4].strip())*2)) + "\",\" \",\" \",\"" + row[2] + "\",\" \",\" \",\" \",\"" + url + "\"\n"
-with open("ratings.csv", "w") as fout:
-    fout.write(out)
-print "Done!"
+input_file = sys.argv[1]
+output_file = "ratings.csv"
+
+
+def get_movie_data(title):
+    # Search returns a JSON string, we need to parse it
+    res = imdb.search(title)
+    data = json.loads(res)
+    if data.get("results"):
+        return data["results"][0]
+    return None
+
+
+try:
+    with open(input_file, mode="r", encoding="utf-8") as fin:
+        reader = csv.reader(fin)
+        rows = list(reader)
+        if not rows:
+            print("Error: Input file is empty")
+            sys.exit(1)
+
+        rows.pop(0)
+        n_movies = len(rows)
+
+    with open(output_file, mode="w", encoding="utf-8", newline="") as fout:
+        writer = csv.writer(fout, quoting=csv.QUOTE_ALL)
+        writer.writerow(headers)
+
+        for idx, row in enumerate(rows):
+            title = row[1]
+            year = row[2]
+            print(f"{idx + 1}/{n_movies}: {title}")
+
+            movie = get_movie_data(title)
+
+            if not movie:
+                print(f"  [!] Movie not found: {title}")
+                continue
+
+            # Extract IMDb ID and URL
+            movie_id = movie.get("id", "")
+            movie_url = f"https://www.imdb.com/title/{movie_id}/"
+
+            try:
+                rating = int(float(row[4].strip()) * 2)
+            except (ValueError, IndexError):
+                rating = ""
+
+            csv_row = [
+                idx + 1,
+                movie_id,
+                " ",
+                " ",
+                " ",
+                title,
+                " ",
+                " ",
+                rating,
+                " ",
+                " ",
+                year,
+                " ",
+                " ",
+                " ",
+                movie_url,
+            ]
+            writer.writerow(csv_row)
+
+    print("\nDone! Results saved to ratings.csv")
+
+except FileNotFoundError:
+    print(f"Error: File '{input_file}' not found.")
